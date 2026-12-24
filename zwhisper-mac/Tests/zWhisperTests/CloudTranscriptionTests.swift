@@ -275,10 +275,7 @@ struct AppStateCloudTests {
     }
 
     private func dictate(_ state: AppState) async {
-        state.startDictation()
-        try? await Task.sleep(for: .milliseconds(100))
-        state.stopDictation()
-        try? await Task.sleep(for: .milliseconds(300))
+        await state.dictateOnce()
     }
 
     @Test("by default no audio reaches a provider, even with a key saved")
@@ -327,7 +324,7 @@ struct AppStateCloudTests {
         #expect(state.pasteSubtitle.hasSuffix("· used on-device"))
 
         await cloud.setResult(.success("back"))
-        try? await Task.sleep(for: .milliseconds(900)) // past the 700ms pasted state
+        await waitUntil { state.phase == .idle } // past the 700ms pasted state
         #expect(state.phase == .idle)
         await dictate(state)
         #expect(paste.pastedText == "back")

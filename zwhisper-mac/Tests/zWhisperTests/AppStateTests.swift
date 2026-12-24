@@ -14,7 +14,7 @@ struct AppStateTests {
 
         state.summonPopover()
         #expect(state.isPopoverOpen)
-        try await Task.sleep(for: .milliseconds(50))
+        await waitUntil { state.popoverAppeared }
         #expect(state.popoverAppeared)
 
         state.dismissPopover()

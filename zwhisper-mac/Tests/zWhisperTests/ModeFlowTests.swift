@@ -188,6 +188,8 @@ final class ReviewEnvironment {
     var secureInput = false
     var trusted = true
     var focus: AnyHashable?
+    /// The mock capture returns something (makeState's `context`).
+    var hasContext = false
 }
 
 @Suite("AppState modes flow (M5)")
@@ -203,6 +205,7 @@ struct ModeFlowTests {
         let processor = MockModeProcessor()
         let paste = MockPasteController()
         let environment = self.environment
+        environment.hasContext = context != nil
         let state = AppState(
             audio: audio,
             transcription: transcription,
@@ -222,9 +225,13 @@ struct ModeFlowTests {
 
     private func dictate(_ state: AppState) async {
         state.startDictation()
-        try? await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
+        // Capture runs alongside the recording; stopping first would drop it.
+        if environment.hasContext, state.activeMode.readsSelectedText || state.activeMode.readsClipboard {
+            await waitUntil { state.contextCaptured }
+        }
         state.stopDictation()
-        try? await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
     }
 
     @Test("Voice Note pastes the raw transcript without any LLM call (§7)")
@@ -260,12 +267,12 @@ struct ModeFlowTests {
     func liveSwitch() async throws {
         let (state, _, _, processor, _) = await makeState()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         state.switchMode(shortcutIndex: 2)
         #expect(state.activeMode.id == BuiltInModes.messageID)
         #expect(state.modePulseTrigger == 1)
         state.stopDictation()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
         #expect(processor.calls.first?.mode.id == BuiltInModes.messageID)
     }
 
@@ -295,7 +302,7 @@ struct ModeFlowTests {
         state.setActiveMode(BuiltInModes.email)
         await dictate(state)
         state.confirmReview()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForPasted()
         #expect(paste.pastedText == processor.chunks.last)
         guard case .pasted = state.phase else {
             Issue.record("expected pasted, got \(state.phase)")
@@ -329,7 +336,8 @@ struct ModeFlowTests {
         state.setReviewKeys = { keys.append($0) }
         state.reviewArmDelay = .milliseconds(150)
         state.setActiveMode(BuiltInModes.email)
-        await dictate(state) // 400ms: armed by now
+        await dictate(state)
+        await waitUntil { state.reviewReturnArmed }
         #expect(keys.first == .watching)
         #expect(keys.contains(.armed))
         #expect(state.reviewReturnArmed)
@@ -345,10 +353,11 @@ struct ModeFlowTests {
         state.reviewArmDelay = .milliseconds(10)
         state.setActiveMode(BuiltInModes.email)
         await dictate(state)
+        await waitUntil { keys.last == .armed }
         #expect(keys.last == .armed)
         // The user types into a secure field: the discard monitor is blind.
         environment.secureInput = true
-        try await Task.sleep(for: .milliseconds(300))
+        await waitUntil { keys.last == .watching }
         #expect(keys.last == .watching)
         environment.secureInput = false
         try await Task.sleep(for: .milliseconds(300))
@@ -361,7 +370,7 @@ struct ModeFlowTests {
         #expect(paste.pastedText == nil)
         #expect(paste.copiedText == nil)
         state.confirmReview() // the Paste button still works
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForPasted()
         #expect(paste.pastedText == processor.chunks.last)
     }
 
@@ -392,6 +401,7 @@ struct ModeFlowTests {
         state.reviewArmDelay = .milliseconds(10)
         state.setActiveMode(BuiltInModes.email)
         await dictate(state)
+        await waitUntil { state.reviewReturnArmed }
         #expect(state.reviewReturnArmed)
         environment.secureInput = true // turned on just now, before the next tick
         state.confirmReviewWithReturn()
@@ -409,7 +419,7 @@ struct ModeFlowTests {
         state.reviewArmDelay = .milliseconds(10)
         state.setActiveMode(BuiltInModes.email)
         await dictate(state)
-        try await Task.sleep(for: .milliseconds(400))
+        await waitUntil { !state.history.isEmpty }
         #expect(state.phase == .idle)
         #expect(state.pendingReview == nil)
         #expect(paste.pastedText == nil)
@@ -426,7 +436,7 @@ struct ModeFlowTests {
         await dictate(state)
         #expect(state.phase == .reviewing)
         environment.focus = AnyHashable("terminal")
-        try await Task.sleep(for: .milliseconds(300))
+        await waitUntil { state.phase == .idle }
         #expect(state.phase == .idle)
         #expect(paste.pastedText == nil)
         state.confirmReview()
@@ -440,27 +450,25 @@ struct ModeFlowTests {
         state.setActiveMode(BuiltInModes.superMode)
         await dictate(state)
         state.confirmReview()
-        try await Task.sleep(for: .milliseconds(900)) // pasted → idle
+        await state.waitForPasted()
+        await waitUntil { state.phase == .idle } // pasted → idle
         #expect(state.phase == .idle)
         #expect(processor.calls.count == 1)
 
         // A start parked in the engine: Reprocess must not run alongside it.
         await audio.armStartGate()
         state.startDictation()
-        for _ in 0 ..< 50 {
-            if await audio.startCalls == 2 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntil { await audio.startCalls == 2 }
         state.reprocess()
         #expect(processor.calls.count == 1)
         await audio.releaseStartGate()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         guard case .recording = state.phase else {
             Issue.record("expected recording, got \(state.phase)")
             return
         }
         state.cancel()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { await audio.cancelCalls == 1 }
 
         // Reprocess claims the state machine at once: a start is refused.
         processor.chunkDelay = .milliseconds(50)
@@ -469,7 +477,7 @@ struct ModeFlowTests {
         state.startDictation()
         try await Task.sleep(for: .milliseconds(100))
         #expect(await audio.startCalls == 2)
-        try await Task.sleep(for: .milliseconds(300))
+        await state.waitForResult()
         // Exactly one pipeline ran: the reprocess, never a recording.
         #expect(processor.calls.count == 2)
         if case .recording = state.phase { Issue.record("a start ran alongside the reprocess") }
@@ -479,15 +487,15 @@ struct ModeFlowTests {
     func cancelDeletesRecording() async throws {
         let (state, _, _, processor, _) = await makeState()
         let file = try makeRecording()
-        processor.chunkDelay = .milliseconds(100)
+        processor.chunkDelay = .seconds(60) // stays in processing until cancelled
         state.setActiveMode(BuiltInModes.message)
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         state.stopDictation()
-        try await Task.sleep(for: .milliseconds(80))
+        await waitUntil { state.phase == .processing }
         #expect(state.phase == .processing)
         state.cancel()
-        try await Task.sleep(for: .milliseconds(300))
+        await waitUntil { !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) }
         #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         #expect(state.history.isEmpty)
     }
@@ -500,6 +508,7 @@ struct ModeFlowTests {
         state.setActiveMode(BuiltInModes.message)
         await dictate(state)
         #expect(state.modeProcessingFailed)
+        await waitUntil { !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) }
         #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
     }
 
@@ -555,7 +564,7 @@ struct ModeFlowTests {
         await dictate(state)
         #expect(state.phase == .reviewing)
         state.toggleDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         guard case .recording = state.phase else {
             Issue.record("expected recording, got \(state.phase)")
             return
@@ -592,7 +601,7 @@ struct ModeFlowTests {
         #expect(paste.undoCalls == 0)
 
         state.reprocess()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
         #expect(state.activeMode.id == BuiltInModes.messageID)
         #expect(paste.undoCalls == 1)
         #expect(processor.calls.count == 2)
@@ -615,7 +624,7 @@ struct ModeFlowTests {
         #expect(paste.copiedText == processor.chunks.last)
 
         state.reprocess()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
         #expect(state.activeMode.id == BuiltInModes.messageID)
         #expect(processor.calls.count == 2)
         #expect(paste.undoCalls == 0) // nothing was pasted — nothing to undo
@@ -635,7 +644,7 @@ struct ModeFlowTests {
         #expect(state.history.isEmpty)
 
         state.reprocess()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
         #expect(processor.calls.count == 2)
         #expect(processor.calls.last?.mode.id == BuiltInModes.messageID)
         // No unrelated entry gained an undo version; no new entry appended.
@@ -646,7 +655,7 @@ struct ModeFlowTests {
     func pushToTalk() async throws {
         let (state, _, _, _, paste) = await makeState()
         state.startPushToTalk()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         guard case .recording = state.phase else {
             Issue.record("expected recording")
             return
@@ -654,7 +663,7 @@ struct ModeFlowTests {
         #expect(state.holdToTalkActive)
 
         state.stopPushToTalk()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
         #expect(!state.holdToTalkActive)
         guard case .pasted = state.phase else {
             Issue.record("expected pasted, got \(state.phase)")
@@ -667,7 +676,7 @@ struct ModeFlowTests {
     func pttReleaseGuard() async throws {
         let (state, _, _, _, _) = await makeState()
         state.toggleDictation() // ⌥⇧Space start, not PTT
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         state.stopPushToTalk() // stale release — must not stop
         try await Task.sleep(for: .milliseconds(100))
         guard case .recording = state.phase else {
@@ -682,7 +691,7 @@ struct ModeFlowTests {
     func pttCancel() async throws {
         let (state, _, _, _, _) = await makeState()
         state.startPushToTalk()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         state.cancel()
         #expect(!state.holdToTalkActive)
         #expect(state.phase == .idle)
@@ -710,10 +719,10 @@ struct ModeFlowTests {
         processor.error = ModeProcessingError.intelligenceUnavailable
         state.setActiveMode(BuiltInModes.email)
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         #expect(calls.last == true)
         state.stopDictation()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
         #expect(state.modeProcessingFailed)
         #expect(calls.last == false)
     }

@@ -47,10 +47,7 @@ struct PasteFlowTests {
     }
 
     private func dictate(_ state: AppState) async {
-        state.startDictation()
-        try? await Task.sleep(for: .milliseconds(100))
-        state.stopDictation()
-        try? await Task.sleep(for: .milliseconds(300))
+        await state.dictateOnce()
     }
 
     @Test("stop → transcribing → pasting → pasted, text handed to the paste controller")
@@ -86,7 +83,7 @@ struct PasteFlowTests {
         let (state, _, _, _) = await makeState()
         await dictate(state)
         #expect(state.isPopoverOpen)
-        try await Task.sleep(for: .milliseconds(900))
+        await waitUntil { state.phase == .idle }
         #expect(state.phase == .idle)
         #expect(state.popoverExitStyle == .pasted)
     }
@@ -106,7 +103,7 @@ struct PasteFlowTests {
         let (state, _, _, paste) = await makeState()
         await dictate(state)
         state.undoLastPaste()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { paste.undoCalls == 1 }
         #expect(paste.undoCalls == 1)
     }
 
@@ -126,7 +123,6 @@ struct PasteFlowTests {
         let (state, _, transcription, paste) = await makeState()
         await transcription.setFinalResult(Transcript(text: "", segments: []))
         await dictate(state)
-        try await Task.sleep(for: .milliseconds(300))
         #expect(state.phase == .idle)
         #expect(!state.isPopoverOpen)
         #expect(paste.pastedText == nil)

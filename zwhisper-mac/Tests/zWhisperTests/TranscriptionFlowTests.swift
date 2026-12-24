@@ -113,12 +113,12 @@ struct TranscriptionFlowTests {
     func modelGate() async throws {
         let (state, audio, _) = await makeState()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.isPopoverOpen }
         #expect(state.phase == .idle)
         #expect(await audio.startCalls == 0)
         await state.prepareTranscription()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         guard case .recording = state.phase else {
             Issue.record("expected recording after model ready")
             return
@@ -130,14 +130,14 @@ struct TranscriptionFlowTests {
         let (state, audio, transcription) = await makeState()
         await state.prepareTranscription()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
 
         await audio.pushBuffer(makeBuffer())
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { await transcription.fedBuffers == 1 }
         #expect(await transcription.fedBuffers == 1)
 
         await transcription.yieldPartial("the quick brown")
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.partialText == "the quick brown" }
         #expect(state.partialText == "the quick brown")
     }
 
@@ -146,9 +146,9 @@ struct TranscriptionFlowTests {
         let (state, _, transcription) = await makeState()
         await state.prepareTranscription()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         state.stopDictation()
-        try await Task.sleep(for: .milliseconds(300))
+        await state.waitForResult()
         guard case .pasted = state.phase else {
             Issue.record("expected pasted phase, got \(state.phase)")
             return
@@ -161,19 +161,18 @@ struct TranscriptionFlowTests {
     @Test("Esc during transcribing cancels the pass and clears the teleprompter")
     func cancelDuringTranscribing() async throws {
         let (state, _, transcription) = await makeState()
-        await transcription.setFinalDelay(.seconds(2))
+        await transcription.setFinalDelay(.seconds(60))
         await state.prepareTranscription()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         state.stopDictation()
-        try await Task.sleep(for: .milliseconds(150))
+        await waitUntil { await transcription.finalCalls == 1 }
         #expect(state.phase == .transcribing)
 
         state.cancel()
-        try await Task.sleep(for: .milliseconds(100))
         #expect(state.phase == .idle)
         #expect(state.partialText == "")
-        try await Task.sleep(for: .milliseconds(500))
+        await waitUntil { !state.isPopoverOpen }
         #expect(!state.isPopoverOpen)
     }
 
@@ -224,10 +223,7 @@ struct ReplacementFlowTests {
     }
 
     private func dictate(_ state: AppState) async {
-        state.startDictation()
-        try? await Task.sleep(for: .milliseconds(100))
-        state.stopDictation()
-        try? await Task.sleep(for: .milliseconds(300))
+        await state.dictateOnce()
     }
 
     @Test("identity mode pastes the replaced transcript")

@@ -126,7 +126,7 @@ struct AppStateDictationTests {
     func start() async throws {
         let (state, mock) = await makeState()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         guard case .recording = state.phase else {
             Issue.record("expected recording phase, got \(state.phase)")
             return
@@ -140,7 +140,7 @@ struct AppStateDictationTests {
     func permissionDenied() async throws {
         let (state, mock) = await makeState(permission: { false })
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.micDenied }
         #expect(state.phase == .idle)
         #expect(state.micDenied)
         #expect(state.isPopoverOpen)
@@ -154,7 +154,7 @@ struct AppStateDictationTests {
         var calls: [Bool] = []
         state.setModeDigitsEnabled = { calls.append($0) }
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.micDenied }
         #expect(state.phase == .idle)
         #expect(calls.last != true)
     }
@@ -163,13 +163,13 @@ struct AppStateDictationTests {
     func toggle() async throws {
         let (state, mock) = await makeState()
         state.toggleDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         guard case .recording = state.phase else {
             Issue.record("expected recording")
             return
         }
         state.toggleDictation()
-        try await Task.sleep(for: .milliseconds(300))
+        await state.waitForResult()
         // M4: stop continues into the paste pipeline instead of returning to idle.
         guard case .pasted = state.phase else {
             Issue.record("expected pasted phase, got \(state.phase)")
@@ -183,14 +183,14 @@ struct AppStateDictationTests {
     func cancelDiscards() async throws {
         let (state, mock) = await makeState()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         state.cancel()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { await mock.cancelCalls == 1 }
         #expect(state.phase == .idle)
         #expect(await mock.cancelCalls == 1)
         #expect(await mock.stopCalls == 0)
         #expect(state.waveform.state == .idle)
-        try await Task.sleep(for: .milliseconds(500))
+        await waitUntil { !state.isPopoverOpen }
         #expect(!state.isPopoverOpen)
     }
 
@@ -199,10 +199,9 @@ struct AppStateDictationTests {
         let (state, mock) = await makeState()
         state.settings.activeDuration = 0.3
         state.startDictation()
-        // Watchdog ticks every 500ms; the pipeline then runs and the 700ms
-        // auto-dismiss may already have returned the phase to idle — assert
-        // the side effects, not the transient phase.
-        try await Task.sleep(for: .milliseconds(1400))
+        // Assert the side effects: the 700ms auto-dismiss may already have
+        // returned the phase to idle.
+        await waitUntil { state.history.count == 1 }
         #expect(await mock.stopCalls == 1)
         #expect(state.history.count == 1)
     }
@@ -212,11 +211,9 @@ struct AppStateDictationTests {
         let (state, mock) = await makeState()
         state.trailingSilence = 1.5
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         await mock.pushLevel(0.5) // voice
-        try await Task.sleep(for: .milliseconds(100))
-        // 1.5s of quiet + up to one 500ms watchdog tick + pipeline time.
-        try await Task.sleep(for: .milliseconds(2400))
+        await waitUntil { state.history.count == 1 }
         #expect(await mock.stopCalls == 1)
         #expect(state.history.count == 1)
     }
@@ -227,6 +224,7 @@ struct AppStateDictationTests {
         state.trailingSilence = 0.5
         state.settings.activeDuration = nil
         state.startDictation()
+        await state.waitForRecording()
         try await Task.sleep(for: .milliseconds(1500))
         guard case .recording = state.phase else {
             Issue.record("expected recording to continue with no voice heard, got \(state.phase)")
@@ -241,7 +239,7 @@ struct AppStateDictationTests {
         state.trailingSilence = 0.5
         state.settings.activeDuration = nil
         state.startPushToTalk()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         await mock.pushLevel(0.5)
         try await Task.sleep(for: .milliseconds(1200))
         guard case .recording = state.phase else {
@@ -249,7 +247,7 @@ struct AppStateDictationTests {
             return
         }
         state.stopPushToTalk()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
         guard case .pasted = state.phase else {
             Issue.record("expected pasted after PTT release, got \(state.phase)")
             return
@@ -260,12 +258,12 @@ struct AppStateDictationTests {
     func levelForwarding() async throws {
         let (state, mock) = await makeState()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         await mock.pushLevel(0.25) // ≈ −12dB → top of the window
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.currentLevel > 0.9 }
         #expect(state.currentLevel > 0.9)
         await mock.pushLevel(0.000_01) // silence
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.currentLevel < 0.05 }
         #expect(state.currentLevel < 0.05)
     }
 
@@ -276,7 +274,7 @@ struct AppStateDictationTests {
         state.settings.silenceAggressiveness = 80
         state.settings.inputDeviceUID = "test-device-uid"
         state.settingsDidChange()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { await mock.inputDeviceUID == "test-device-uid" }
         #expect(await mock.normalization == false)
         #expect(await mock.silence?.aggressiveness == 80)
         #expect(await mock.inputDeviceUID == "test-device-uid")
@@ -286,13 +284,13 @@ struct AppStateDictationTests {
     func metering() async throws {
         let (state, mock) = await makeState()
         state.startMetering()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { await mock.meteringActive }
         #expect(await mock.meteringActive)
         await mock.pushLevel(0.25)
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.currentLevel > 0.9 }
         #expect(state.currentLevel > 0.9)
         state.stopMetering()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { await !mock.meteringActive }
         #expect(await !mock.meteringActive)
         #expect(state.currentLevel == 0)
     }
@@ -302,7 +300,7 @@ struct AppStateDictationTests {
         let (state, mock) = await makeState()
         mock.inputAvailable = false
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntil { state.audioFailure != nil }
         #expect(state.phase == .idle)
         #expect(state.audioFailure == "No microphone found — connect one and try again.")
         #expect(!state.micDenied)
@@ -311,7 +309,7 @@ struct AppStateDictationTests {
         // Hardware appears (user connects a mic) → the next attempt proceeds.
         mock.inputAvailable = true
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         #expect(await mock.startCalls == 1)
         guard case .recording = state.phase else {
             Issue.record("expected recording after mic connected, got \(state.phase)")
@@ -335,7 +333,7 @@ struct AppStateDictationTests {
         )
         await state.prepareTranscription()
         state.startDictation()
-        try await Task.sleep(for: .milliseconds(100))
+        await state.waitForRecording()
         guard case .recording = state.phase else {
             Issue.record("expected recording, got \(state.phase)")
             return
@@ -343,7 +341,8 @@ struct AppStateDictationTests {
         // Two stop triggers in immediate succession (PTT release + toggle).
         state.stopDictation()
         state.stopDictation()
-        try await Task.sleep(for: .milliseconds(400))
+        await state.waitForResult()
+        try await Task.sleep(for: .milliseconds(100)) // a second pipeline would show up here
         #expect(await transcription.finalCalls == 1)
         #expect(await audio.stopCalls == 1)
         #expect(state.history.count == 1)
@@ -354,13 +353,10 @@ struct AppStateDictationTests {
         let (state, mock) = await makeState()
         await mock.armStartGate()
         state.startPushToTalk()
-        for _ in 0 ..< 50 {
-            if await mock.startCalls == 1 { break } // start is parked in the gate
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntil { await mock.startCalls == 1 } // start is parked in the gate
         state.stopPushToTalk()
         await mock.releaseStartGate()
-        try await Task.sleep(for: .milliseconds(200))
+        await waitUntil { await mock.cancelCalls >= 1 }
         #expect(state.phase == .idle)
         #expect(!state.holdToTalkActive)
         #expect(await mock.cancelCalls >= 1)
@@ -375,12 +371,9 @@ struct AppStateDictationTests {
         state.startDictation()
         // Wait until the first start is actually parked in the gate before
         // releasing (startCalls increments ahead of the suspension).
-        for _ in 0 ..< 50 {
-            if await mock.startCalls == 1 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntil { await mock.startCalls == 1 }
         await mock.releaseStartGate()
-        try await Task.sleep(for: .milliseconds(200))
+        await state.waitForRecording()
         #expect(await mock.startCalls == 1)
         guard case .recording = state.phase else {
             Issue.record("expected recording, got \(state.phase)")

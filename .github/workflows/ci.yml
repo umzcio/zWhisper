@@ -31,8 +31,4 @@ jobs:
             -scheme zWhisper \
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
-          | xcbeautify || xcodebuild test \
-            -project zWhisper.xcodeproj \
-            -scheme zWhisper \
-            -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO
+          | xcbeautify --renderer github-actions
