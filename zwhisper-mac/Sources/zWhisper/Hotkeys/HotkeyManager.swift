@@ -289,6 +289,7 @@ struct KeyChord: Equatable, Codable, Sendable {
     }
 
     /// "⌥⇧K" / "esc"-style display for the Settings recorder.
+    @MainActor
     var displayText: String {
         var text = ""
         let flags = NSEvent.ModifierFlags(rawValue: UInt(modifiers))
@@ -299,6 +300,7 @@ struct KeyChord: Equatable, Codable, Sendable {
         return text + Self.keyName(for: keyCode)
     }
 
+    @MainActor
     private static func keyName(for keyCode: UInt16) -> String {
         switch keyCode {
         case 53: return "esc"
@@ -313,7 +315,8 @@ struct KeyChord: Equatable, Codable, Sendable {
         case 126: return "↑"
         default:
             // Letters/digits via KeyboardShortcuts' formatter where it exists.
-            let formatted = String(describing: KeyboardShortcuts.Shortcut(carbonKeyCode: Int(keyCode), carbonModifiers: 0))
+            // Main actor only: that's where the library's `description` lives.
+            let formatted = KeyboardShortcuts.Shortcut(carbonKeyCode: Int(keyCode), carbonModifiers: 0).description
             return formatted.isEmpty ? "?" : formatted
         }
     }
