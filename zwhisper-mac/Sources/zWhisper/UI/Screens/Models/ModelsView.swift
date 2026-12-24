@@ -590,6 +590,8 @@ private struct ModelRow: View {
                 } else {
                     ApiKeyButton(
                         provider: entry.provider ?? entry.engine,
+                        account: (entry.provider ?? entry.engine).lowercased(),
+                        disclosure: "Stored in your Keychain. Once you press Set Active, your recordings and custom words go to \(entry.provider ?? entry.engine). This key is never used for AI rewrites.",
                         hasKey: hasAPIKey,
                         appState: appState,
                         onSaved: onKeySaved,
@@ -816,6 +818,10 @@ private struct ModelTrashButton: View {
 /// Green dot while a key is stored.
 struct ApiKeyButton: View {
     let provider: String
+    /// Keychain account the key is saved under; it decides what the key enables.
+    let account: String
+    /// What a key saved here sends to the provider, and when.
+    let disclosure: String
     let hasKey: Bool
     let appState: AppState
     let onSaved: () -> Void
@@ -888,13 +894,14 @@ struct ApiKeyButton: View {
                 .disabled(trimmedKey.isEmpty)
                 .keyboardShortcut(.defaultAction)
 
-                Text("Stored in your Keychain, sent only to \(provider).")
+                Text(disclosure)
                     .font(.system(size: 10))
-                    .foregroundStyle(ZWColor.text3)
+                    .foregroundStyle(ZWColor.text2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if hasKey {
                     Button("Remove key") {
-                        appState.removeCloudAPIKey(for: appState.cloudAPIKeyAccount(for: provider))
+                        appState.removeCloudAPIKey(for: account)
                         open = false
                         onRemoved()
                     }
@@ -910,7 +917,7 @@ struct ApiKeyButton: View {
 
     private func save() {
         guard !trimmedKey.isEmpty else { return }
-        appState.saveCloudAPIKey(trimmedKey, for: appState.cloudAPIKeyAccount(for: provider))
+        appState.saveCloudAPIKey(trimmedKey, for: account)
         key = ""
         open = false
         onSaved()

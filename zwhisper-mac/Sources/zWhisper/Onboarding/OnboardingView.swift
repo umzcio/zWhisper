@@ -172,7 +172,7 @@ struct OnboardingView: View {
                     grantedRow("Apple Intelligence ready — modes rewrite on-device")
                 } else {
                     // §8: informational, non-blocking.
-                    Label("Modes other than Voice Note need Apple Intelligence or an OpenAI key.", systemImage: "exclamationmark.triangle.fill")
+                    Label("Modes other than Voice Note need Apple Intelligence, or an OpenAI key in Settings → AI rewrites.", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 13))
                         .foregroundStyle(ZWColor.accentOrange)
                         .padding(.horizontal, 12)

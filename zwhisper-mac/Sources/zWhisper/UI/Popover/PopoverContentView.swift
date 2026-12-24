@@ -235,7 +235,7 @@ struct PopoverContentView: View {
                     hint(appState.cloudFailureMessage ?? "Transcription failed — try again.")
                 } else if appState.modeProcessingFailed {
                     // §8/§10.4: actionable failure, never a spinner
-                    hint("\(appState.failedModeName) mode needs Apple Intelligence or an OpenAI key.")
+                    hint("\(appState.failedModeName) mode needs Apple Intelligence or a key in Settings.")
                 } else if !appState.transcriptText.isEmpty {
                     StreamingText(text: appState.transcriptText, highlightLastWord: false)
                 } else {

@@ -110,6 +110,29 @@ struct ModeProcessorTests {
     }
 }
 
+@Suite("Cloud rewrites are opt-in")
+struct CloudRewriteOptInTests {
+    @Test("a transcription key never enables cloud rewrites: the mode fails, nothing is sent")
+    func transcriptionKeyIsNotConsent() async {
+        // Every transcription provider's key is saved; the rewrite key isn't.
+        let saved = Set(CloudTranscriptionProvider.allCases.map(\.keychainAccount))
+        let processor = ModeProcessor.makeDefault(foundationAvailable: false) { saved.contains($0) ? "sk-stt" : nil }
+        #expect(processor.cloudBackend == nil)
+        let context = CapturedContext(frontmostApp: "Mail", selectedText: "private", clipboard: "secret", capturedAt: .now)
+        await #expect(throws: ModeProcessingError.intelligenceUnavailable) {
+            for try await _ in processor.process(raw: "hi", mode: BuiltInModes.superMode, context: context) {}
+        }
+    }
+
+    @Test("the rewrite key enables them, and shares no Keychain account with transcription")
+    func rewriteKeyIsConsent() {
+        let account = CloudProviderConfig.openAI.keychainAccount
+        #expect(!CloudTranscriptionProvider.allCases.map(\.keychainAccount).contains(account))
+        let processor = ModeProcessor.makeDefault(foundationAvailable: false) { $0 == account ? "sk-rewrite" : nil }
+        #expect((processor.cloudBackend as? CloudLLMBackend)?.apiKey == "sk-rewrite")
+    }
+}
+
 @Suite("CloudLLMBackend SSE (§6 backend 2)")
 struct CloudLLMBackendTests {
     @Test("SSE deltas accumulate into cumulative yields")

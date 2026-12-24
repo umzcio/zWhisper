@@ -53,10 +53,15 @@ struct CloudProviderConfig: Codable, Equatable, Sendable {
     /// Keychain account holding the API key.
     var keychainAccount: String
 
+    /// Its own Keychain account, filled only from Settings → AI rewrites:
+    /// a key there is the user's opt-in to sending rewrite prompts (dictated
+    /// text, name, About you, selection, clipboard) to OpenAI. It must never
+    /// be a `CloudTranscriptionProvider` account, or a speech-to-text key
+    /// would switch that data flow on.
     static let openAI = CloudProviderConfig(
         baseURL: "https://api.openai.com",
         model: "gpt-6-luna",
-        keychainAccount: "openai"
+        keychainAccount: "openai-rewrites"
     )
 }
 

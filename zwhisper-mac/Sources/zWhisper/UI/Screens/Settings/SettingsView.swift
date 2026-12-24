@@ -293,11 +293,13 @@ private struct GeneralPane: View {
             SettingsGroup(title: "AI rewrites") {
                 SettingsRow(
                     label: "OpenAI API key",
-                    caption: "Optional, used only when Apple Intelligence isn't available: the dictated text and any context the mode reads go to OpenAI. Choosing a cloud speech model is separate, in Models.",
+                    caption: "Optional. Adding a key here turns on cloud rewrites when Apple Intelligence isn't available: the dictated text, your name, your About you text, and any selection or clipboard the mode reads go to OpenAI. Keys for cloud speech models are separate, in Models.",
                     infoTip: nil
                 ) {
                     ApiKeyButton(
                         provider: "OpenAI",
+                        account: CloudProviderConfig.openAI.keychainAccount,
+                        disclosure: "Stored in your Keychain. When Apple Intelligence isn't available, every mode except Voice Note sends OpenAI your dictated text, your name, your About you text, and any selection or clipboard the mode reads.",
                         hasKey: hasOpenAIKey,
                         appState: appState,
                         onSaved: { hasOpenAIKey = true },

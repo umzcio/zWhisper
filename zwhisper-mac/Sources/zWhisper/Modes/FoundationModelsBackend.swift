@@ -142,16 +142,22 @@ extension ModeProcessor {
     /// Per-launch backend choice, logged (architecture §6). Re-evaluated at
     /// each process call in v1 only through relaunch — availability can change
     /// while the app runs (§10.4), and the failure path stays actionable.
-    static func makeDefault() -> ModeProcessor {
+    ///
+    /// Cloud rewrites need the rewrite key (`CloudProviderConfig.openAI`);
+    /// a cloud transcription key never enables them.
+    static func makeDefault(
+        foundationAvailable: Bool = SystemLanguageModel.default.availability == .available,
+        apiKey: (String) -> String? = { KeychainStore.apiKey(for: $0) }
+    ) -> ModeProcessor {
         var foundation: (any ModeBackend)?
         var cloud: (any ModeBackend)?
-        if case .available = SystemLanguageModel.default.availability {
+        if foundationAvailable {
             foundation = FoundationModelsBackend()
         }
-        if let key = KeychainStore.apiKey(for: CloudProviderConfig.openAI.keychainAccount) {
+        if let key = apiKey(CloudProviderConfig.openAI.keychainAccount) {
             cloud = CloudLLMBackend(config: .openAI, apiKey: key)
         }
-        let label = foundation != nil ? "Foundation Models" : (cloud != nil ? "cloud (BYOK)" : "none — Apple Intelligence unavailable, no cloud key")
+        let label = foundation != nil ? "Foundation Models" : (cloud != nil ? "cloud (BYOK)" : "none — Apple Intelligence unavailable, no rewrite key")
         FileHandle.standardError.write(Data("[zWhisper] mode backend: \(label)\n".utf8))
         return ModeProcessor(foundationBackend: foundation, cloudBackend: cloud)
     }

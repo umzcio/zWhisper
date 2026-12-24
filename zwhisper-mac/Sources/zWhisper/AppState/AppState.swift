@@ -655,7 +655,9 @@ final class AppState {
     /// Back to on-device when the active provider's key goes away.
     func removeCloudAPIKey(for account: String) {
         KeychainStore.deleteAPIKey(for: account)
-        modeProcessor = ModeProcessor.makeDefault()
+        if account == CloudProviderConfig.openAI.keychainAccount {
+            modeProcessor = ModeProcessor.makeDefault()
+        }
         guard activeCloudProvider?.keychainAccount == account else { return }
         clearActiveState()
         modelPreferences.activeCloudID = nil
@@ -711,14 +713,13 @@ final class AppState {
         }
     }
 
-    /// §6.4 ApiKeyPopover: key → Keychain, backends rebuilt (§6).
+    /// §6.4 ApiKeyPopover: key → Keychain. Only the rewrite key affects the
+    /// rewrite backends (§6); transcription keys leave them alone.
     func saveCloudAPIKey(_ key: String, for account: String) {
         KeychainStore.setAPIKey(key, for: account)
-        modeProcessor = ModeProcessor.makeDefault()
-    }
-
-    func cloudAPIKeyAccount(for provider: String) -> String {
-        provider.lowercased()
+        if account == CloudProviderConfig.openAI.keychainAccount {
+            modeProcessor = ModeProcessor.makeDefault()
+        }
     }
 
     func hasCloudAPIKey(for account: String) -> Bool {
