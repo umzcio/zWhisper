@@ -143,7 +143,7 @@ struct TranscriptionFlowTests {
 
     @Test("stop → transcribing → final transcript shown, phase pasted (M4 pipeline)")
     func stopFlow() async throws {
-        let (state, _, transcription) = await makeState()
+        let (state, _, _) = await makeState()
         await state.prepareTranscription()
         state.startDictation()
         await state.waitForRecording()

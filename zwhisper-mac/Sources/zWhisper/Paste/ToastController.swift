@@ -51,7 +51,7 @@ final class ToastController {
     }
 
     private func present() {
-        guard let toast else { return }
+        guard toast != nil else { return }
         if panel == nil {
             let panel = NSPanel(
                 contentRect: NSRect(x: 0, y: 0, width: 288, height: 76),

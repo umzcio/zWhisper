@@ -138,18 +138,15 @@ final class ModeSwitcherController {
             NSEvent.removeMonitor(monitor)
         }
         eventMonitors.removeAll()
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.dismiss() }
-        } {
-            eventMonitors.append(global)
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             if let panel = self?.panel, event.window !== panel {
                 Task { @MainActor in self?.dismiss() }
             }
             return event
-        } {
-            eventMonitors.append(local)
         }
+        eventMonitors.append(contentsOf: [global, local].compactMap { $0 })
     }
 }

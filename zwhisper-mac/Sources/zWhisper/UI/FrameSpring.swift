@@ -54,29 +54,36 @@ final class FrameSpring {
                 timer.invalidate()
                 return
             }
-            func step(_ value: inout CGFloat, _ velocity: inout CGFloat, target: CGFloat) {
-                let acceleration = -stiffness * (value - target) - damping * velocity
-                velocity += acceleration * dt
-                value += velocity * dt
+            // Scheduled on the main run loop, so it always fires on the main thread.
+            MainActor.assumeIsolated {
+                self.tick(window, to: target, stiffness: stiffness, damping: damping, dt: dt)
             }
-            step(&frame.origin.x, &vx, target: target.minX)
-            step(&frame.origin.y, &vy, target: target.minY)
-            step(&frame.size.width, &vw, target: target.width)
-            step(&frame.size.height, &vh, target: target.height)
+        }
+    }
 
-            let settled = abs(frame.minX - target.minX) < 0.25
-                && abs(frame.minY - target.minY) < 0.25
-                && abs(frame.width - target.width) < 0.25
-                && abs(frame.height - target.height) < 0.25
-                && abs(vx) < 4 && abs(vy) < 4 && abs(vw) < 4 && abs(vh) < 4
-            if settled {
-                frame = target
-                window.setFrame(target, display: true)
-                timer.invalidate()
-                self.timer = nil
-            } else {
-                window.setFrame(frame, display: true)
-            }
+    private func tick(_ window: NSWindow, to target: NSRect, stiffness: CGFloat, damping: CGFloat, dt: CGFloat) {
+        func step(_ value: inout CGFloat, _ velocity: inout CGFloat, target: CGFloat) {
+            let acceleration = -stiffness * (value - target) - damping * velocity
+            velocity += acceleration * dt
+            value += velocity * dt
+        }
+        step(&frame.origin.x, &vx, target: target.minX)
+        step(&frame.origin.y, &vy, target: target.minY)
+        step(&frame.size.width, &vw, target: target.width)
+        step(&frame.size.height, &vh, target: target.height)
+
+        let settled = abs(frame.minX - target.minX) < 0.25
+            && abs(frame.minY - target.minY) < 0.25
+            && abs(frame.width - target.width) < 0.25
+            && abs(frame.height - target.height) < 0.25
+            && abs(vx) < 4 && abs(vy) < 4 && abs(vw) < 4 && abs(vh) < 4
+        if settled {
+            frame = target
+            window.setFrame(target, display: true)
+            timer?.invalidate()
+            timer = nil
+        } else {
+            window.setFrame(frame, display: true)
         }
     }
 }

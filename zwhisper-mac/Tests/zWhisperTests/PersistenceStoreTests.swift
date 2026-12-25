@@ -80,9 +80,9 @@ struct PersistenceStoreTests {
     }
 
     @Test("files land in the zWhisper Application Support directory by default")
-    func defaultDirectory() async {
+    func defaultDirectory() {
         let store = PersistenceStore()
-        let directory = await store.directory
+        let directory = store.directory
         #expect(directory.lastPathComponent == "zWhisper")
         #expect(directory.path(percentEncoded: false).contains("Library/Application Support"))
     }

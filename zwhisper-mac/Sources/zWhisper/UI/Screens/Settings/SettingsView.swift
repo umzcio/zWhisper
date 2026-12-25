@@ -1077,10 +1077,9 @@ private struct TypingResultView: View {
     private var verdict: some View {
         Group {
             if yourWPM > 0 && dictationWPM > yourWPM {
-                Text("Dictation is ")
-                    + Text(String(format: "%.1f× faster", Double(dictationWPM) / Double(yourWPM)))
-                    .foregroundColor(ZWColor.accentGreen)
-                    + Text(" than your typing.")
+                let speedup = Text(String(format: "%.1f× faster", Double(dictationWPM) / Double(yourWPM)))
+                    .foregroundStyle(ZWColor.accentGreen)
+                Text("Dictation is \(speedup) than your typing.")
             } else {
                 Text("Dictation is slower — keep practicing")
             }

@@ -487,7 +487,7 @@ final class AppState {
             } else if ModelDownloadManager.isDownloaded(variant: entry.id) {
                 modelStates[entry.id] = .downloaded
             } else {
-                modelStates[entry.id] = .none
+                modelStates[entry.id] = nil
             }
         }
     }
@@ -507,7 +507,7 @@ final class AppState {
 
     /// §6.4: max 2 concurrent downloads; further taps queue.
     func downloadModel(_ id: String) {
-        guard modelStates[id] == .none || modelStates[id] == nil else { return }
+        guard modelStates[id, default: .none] == .none else { return }
         if downloadTasks.count >= 2 {
             modelStates[id] = .queued
             return
@@ -535,7 +535,7 @@ final class AppState {
                 if !Task.isCancelled {
                     Self.logToStderr("model download failed (\(id)): \(error)")
                 }
-                self.modelStates[id] = .none
+                self.modelStates[id] = nil
             }
             self.downloadTasks.removeValue(forKey: id)
             self.startNextQueuedDownload()
@@ -552,23 +552,23 @@ final class AppState {
 
     func cancelModelDownload(_ id: String) {
         if modelStates[id] == .queued {
-            modelStates[id] = .none
+            modelStates[id] = nil
             return
         }
         downloadTasks[id]?.cancel()
         downloadTasks.removeValue(forKey: id)
-        modelStates[id] = .none
+        modelStates[id] = nil
         startNextQueuedDownload()
     }
 
     func deleteModelDownload(_ id: String) {
         try? ModelDownloadManager.delete(variant: id)
         if modelStates[id] == .active {
-            modelStates[id] = .none
+            modelStates[id] = nil
             modelPreferences.activeLocalID = nil
             saveModelPreferences()
         } else {
-            modelStates[id] = .none
+            modelStates[id] = nil
         }
     }
 
@@ -601,7 +601,7 @@ final class AppState {
             } catch {
                 Self.logToStderr("setActiveModel failed (\(id)): \(error)")
                 // Failed its hash check and was deleted: show it as not downloaded.
-                if error is ModelIntegrityError { modelStates[id] = ModelDownloadManager.isDownloaded(variant: id) ? .downloaded : .none }
+                if error is ModelIntegrityError { modelStates[id] = ModelDownloadManager.isDownloaded(variant: id) ? .downloaded : nil }
             }
         }
     }
@@ -671,7 +671,7 @@ final class AppState {
             return
         }
         modelStatus = .downloading(0)
-        Task { @MainActor in
+        Task { @MainActor [self] in
             do {
                 try await transcription.load { [weak self] fraction in
                     Task { @MainActor in self?.modelStatus = .downloading(fraction) }

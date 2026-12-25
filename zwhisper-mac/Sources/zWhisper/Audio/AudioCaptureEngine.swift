@@ -128,10 +128,11 @@ actor AudioCaptureEngine: AudioCaptureEngineProtocol {
                 mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain
             )
-            var deviceUID: CFString?
-            var uidSize = UInt32(MemoryLayout<CFString?>.size)
+            // CoreAudio hands back a retained string, so the caller releases it.
+            var deviceUID: Unmanaged<CFString>?
+            var uidSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             if AudioObjectGetPropertyData(id, &uidAddress, 0, nil, &uidSize, &deviceUID) == noErr,
-               (deviceUID as String?) == uid {
+               (deviceUID?.takeRetainedValue() as String?) == uid {
                 return id
             }
         }
@@ -322,7 +323,8 @@ actor AudioCaptureEngine: AudioCaptureEngineProtocol {
         let capacity = AVAudioFrameCount(Double(packet.buffer.frameLength) * ratio) + 32
         guard let converted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
         var error: NSError?
-        var provided = false
+        // convert() runs the input block synchronously, before it returns.
+        nonisolated(unsafe) var provided = false
         converter.convert(to: converted, error: &error) { _, status in
             guard !provided else {
                 status.pointee = .noDataNow

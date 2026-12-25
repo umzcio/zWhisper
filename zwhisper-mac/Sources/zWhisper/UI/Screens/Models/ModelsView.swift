@@ -501,12 +501,13 @@ private struct ModelRow: View {
                 // Name 13px/600 + badges + price hint; description 12px text-2.
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(entry.name)
+                        let name = Text(entry.name)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(ZWColor.text1)
-                            + Text(" — \(entry.engine)")
+                        let engine = Text(" — \(entry.engine)")
                             .font(.system(size: 13))
                             .foregroundStyle(ZWColor.text3)
+                        Text("\(name)\(engine)")
                         ModelBadge(label: entry.isCloud ? "Cloud" : "Local", color: entry.isCloud ? modelCloudOrange : ZWColor.accentGreen)
                         if let badge = entry.badge {
                             ModelBadge(label: badge, color: badge == "Fastest cloud" ? ZWColor.accentPurple : modelCloudOrange)

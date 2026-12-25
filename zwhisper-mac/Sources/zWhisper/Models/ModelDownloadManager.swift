@@ -291,8 +291,8 @@ struct ModelDownloadManager {
     private static var isBaselineM1: Bool {
         var size = 0
         sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
-        var buffer = [CChar](repeating: 0, count: size)
+        var buffer = [UInt8](repeating: 0, count: size)
         sysctlbyname("machdep.cpu.brand_string", &buffer, &size, nil, 0)
-        return String(cString: buffer).contains("M1")
+        return String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self).contains("M1")
     }
 }
